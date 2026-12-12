@@ -8,6 +8,21 @@ namespace Soenneker.Extensions.Collection.Tests;
 public class CollectionExtensionTests : UnitTest
 {
     [Test]
+    public void SelfRemovalDoesNotAllocateAnIntermediateSet()
+    {
+        var list = new List<int>(1000) { 1 };
+        list.RemoveEnumerableFromCollection(list);
+        for (int i = 0; i < 1000; i++)
+            list.Add(i);
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        list.RemoveEnumerableFromCollection(list);
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        if (allocated != 0 || list.Count != 0)
+            throw new System.InvalidOperationException($"Self removal retained {list.Count} items and allocated {allocated} bytes.");
+    }
+
+    [Test]
     public async System.Threading.Tasks.ValueTask RemoveEnumerable_HonorsComparerAcrossCollectionTypes(CancellationToken cancellationToken)
     {
         var set = new HashSet<string>(System.StringComparer.Ordinal) { "Alpha", "Beta" };

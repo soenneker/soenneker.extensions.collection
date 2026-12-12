@@ -24,8 +24,16 @@ public static class CollectionExtension
         if (collection is null || collection.Count == 0 || toRemove is null)
             return;
 
+        if (ReferenceEquals(collection, toRemove) && collection is List<T> or HashSet<T>)
+        {
+            collection.Clear();
+            return;
+        }
+
         IEqualityComparer<T> effectiveComparer = comparer ?? (collection as HashSet<T>)?.Comparer ?? EqualityComparer<T>.Default;
-        var removalSet = new HashSet<T>(toRemove, effectiveComparer);
+        HashSet<T> removalSet = toRemove is HashSet<T> existing && existing.Comparer.Equals(effectiveComparer)
+            ? existing
+            : new HashSet<T>(toRemove, effectiveComparer);
 
         if (removalSet.Count == 0)
             return;
