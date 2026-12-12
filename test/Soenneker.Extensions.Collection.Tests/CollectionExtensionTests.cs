@@ -8,6 +8,16 @@ namespace Soenneker.Extensions.Collection.Tests;
 public class CollectionExtensionTests : UnitTest
 {
     [Test]
+    public async System.Threading.Tasks.Task SingleRemovalHandlesAllOccurrencesAndCustomComparers()
+    {
+        var list = new List<string> { "a", "b", "a", "A" };
+        list.RemoveFromCollection("a");
+        await Assert.That(string.Join(",", list)).IsEqualTo("b,A");
+        list.RemoveEnumerableFromCollection(["a"], System.StringComparer.OrdinalIgnoreCase);
+        await Assert.That(string.Join(",", list)).IsEqualTo("b");
+    }
+
+    [Test]
     public void SelfRemovalDoesNotAllocateAnIntermediateSet()
     {
         var list = new List<int>(1000) { 1 };

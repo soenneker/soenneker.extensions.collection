@@ -31,6 +31,26 @@ public static class CollectionExtension
         }
 
         IEqualityComparer<T> effectiveComparer = comparer ?? (collection as HashSet<T>)?.Comparer ?? EqualityComparer<T>.Default;
+        if (toRemove is T[] array)
+        {
+            if (array.Length == 0)
+                return;
+
+            if (collection is HashSet<T> set && set.Comparer.Equals(effectiveComparer))
+            {
+                foreach (T item in array)
+                    set.Remove(item);
+
+                return;
+            }
+
+            if (array.Length == 1 && comparer is null && collection is List<T> items)
+            {
+                items.RemoveAll(static (item, state) => EqualityComparer<T>.Default.Equals(((T[])state!)[0], item), array);
+                return;
+            }
+        }
+
         HashSet<T> removalSet = toRemove is HashSet<T> existing && existing.Comparer.Equals(effectiveComparer)
             ? existing
             : new HashSet<T>(toRemove, effectiveComparer);
@@ -54,12 +74,15 @@ public static class CollectionExtension
             return;
         }
 
-        var matches = new List<T>();
+        List<T>? matches = null;
         foreach (T item in collection)
         {
             if (removalSet.Contains(item))
-                matches.Add(item);
+                (matches ??= []).Add(item);
         }
+
+        if (matches is null)
+            return;
 
         foreach (T item in matches)
             collection.Remove(item);
