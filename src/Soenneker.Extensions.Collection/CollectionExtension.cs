@@ -44,9 +44,9 @@ public static class CollectionExtension
                 return;
             }
 
-            if (array.Length == 1 && comparer is null && collection is List<T> items)
+            if (array.Length <= 4 && comparer is null && collection is List<T> items)
             {
-                items.RemoveAll(static (item, state) => EqualityComparer<T>.Default.Equals(((T[])state!)[0], item), array);
+                items.RemoveAll(static (item, state) => System.Array.IndexOf((T[])state!, item) >= 0, array);
                 return;
             }
         }
