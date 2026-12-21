@@ -1,6 +1,8 @@
 using Soenneker.Extensions.List;
+using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Soenneker.Extensions.Collection;
 
@@ -44,9 +46,12 @@ public static class CollectionExtension
                 return;
             }
 
-            if (array.Length <= 4 && comparer is null && collection is List<T> items)
+            if (collection is List<T> items && ScanDirectly(items.Count, array.Length, comparer))
             {
-                items.RemoveAll(static (item, state) => System.Array.IndexOf((T[])state!, item) >= 0, array);
+                if (!typeof(T).IsValueType && comparer is null)
+                    items.RemoveAll(static (item, state) => Array.IndexOf((T[])state!, item) >= 0, array);
+                else
+                    RemoveFromList(items, array, comparer);
                 return;
             }
         }
@@ -63,9 +68,12 @@ public static class CollectionExtension
                 return;
             }
 
-            if (removals.Count <= 4 && comparer is null && collection is List<T> destination)
+            if (collection is List<T> destination && ScanDirectly(destination.Count, removals.Count, comparer))
             {
-                destination.RemoveAll(static (item, state) => ((List<T>)state!).Contains(item), removals);
+                if (!typeof(T).IsValueType && comparer is null)
+                    destination.RemoveAll(static (item, state) => ((List<T>)state!).Contains(item), removals);
+                else
+                    RemoveFromList(destination, CollectionsMarshal.AsSpan(removals), comparer);
                 return;
             }
         }
@@ -79,7 +87,19 @@ public static class CollectionExtension
 
         if (collection is List<T> list)
         {
-            list.RemoveAll(static (item, state) => ((HashSet<T>)state!).Contains(item), removalSet);
+            Span<T> items = CollectionsMarshal.AsSpan(list);
+            int write = 0;
+            while (write < items.Length && !removalSet.Contains(items[write]))
+                write++;
+
+            for (int i = write + 1; i < items.Length; i++)
+            {
+                if (!removalSet.Contains(items[i]))
+                    items[write++] = items[i];
+            }
+
+            if (write < items.Length)
+                list.RemoveRange(write, items.Length - write);
             return;
         }
 
@@ -105,6 +125,54 @@ public static class CollectionExtension
 
         foreach (T item in matches)
             collection.Remove(item);
+    }
+
+    // For short removal lists, scanning avoids constructing a set. Integer span searches
+    // also stay cheap when the destination has only a few items.
+    private static bool ScanDirectly<T>(int count, int removalCount, IEqualityComparer<T>? comparer) =>
+        removalCount <= 4 || (comparer is null && (typeof(T) == typeof(byte) ||
+            (typeof(T) == typeof(int) && (removalCount <= 32 || count <= 16))));
+
+    private static void RemoveFromList<T>(List<T> list, ReadOnlySpan<T> removals, IEqualityComparer<T>? comparer)
+    {
+        Span<T> items = CollectionsMarshal.AsSpan(list);
+        int write = 0;
+        if (typeof(T) == typeof(byte) && comparer is null && removals.Length > 3)
+        {
+            Span<byte> excluded = stackalloc byte[256];
+            excluded.Clear();
+            foreach (T item in removals)
+                excluded[(byte)(object)item!] = 1;
+
+            foreach (T item in items)
+            {
+                if (excluded[(byte)(object)item!] == 0)
+                    items[write++] = item;
+            }
+        }
+        else
+        {
+            if (comparer is null && removals.Length <= 3)
+            {
+                write = ((ReadOnlySpan<T>)items).IndexOfAny(removals, null);
+                if (write < 0)
+                    return;
+            }
+            else
+            {
+                while (write < items.Length && !removals.Contains(items[write], comparer))
+                    write++;
+            }
+
+            for (int i = write + 1; i < items.Length; i++)
+            {
+                if (!removals.Contains(items[i], comparer))
+                    items[write++] = items[i];
+            }
+        }
+
+        if (write < items.Length)
+            list.RemoveRange(write, items.Length - write);
     }
 
     /// <summary>

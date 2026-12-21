@@ -63,4 +63,27 @@ public class CollectionExtensionTests : UnitTest
         await Assert.That(collection.Count).IsEqualTo(1);
         await Assert.That(collection[0]).IsEqualTo("Beta");
     }
+
+    [Test]
+    public async System.Threading.Tasks.Task Byte_removals_keep_order_and_honor_custom_comparers()
+    {
+        var list = new List<byte> { 0, 255, 1, 9, 0, 3, 255, 1, 255, 2 };
+        list.RemoveEnumerableFromCollection(new byte[] { 0, 9, 2, 255, 0 });
+        await Assert.That(string.Join(",", list)).IsEqualTo("1,3,1");
+
+        var parity = EqualityComparer<byte>.Create((x, y) => x % 2 == y % 2, x => x % 2);
+        list.RemoveEnumerableFromCollection(new List<byte> { 7, 5, 9, 11 }, parity);
+        await Assert.That(list.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async System.Threading.Tasks.Task Integer_removals_preserve_unmatched_items_in_order()
+    {
+        var list = new List<int> { 99, 4, 4, 5, 2, 8, 5, 1, 7 };
+        list.RemoveEnumerableFromCollection(new List<int> { 2, 3, 4, 5, 6 });
+        await Assert.That(string.Join(",", list)).IsEqualTo("99,8,1,7");
+
+        list.RemoveEnumerableFromCollection(new HashSet<int> { 8, 7 });
+        await Assert.That(string.Join(",", list)).IsEqualTo("99,1");
+    }
 }
