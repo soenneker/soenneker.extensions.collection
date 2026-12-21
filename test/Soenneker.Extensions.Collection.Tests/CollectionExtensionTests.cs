@@ -18,6 +18,24 @@ public class CollectionExtensionTests : UnitTest
     }
 
     [Test]
+    public void ListRemovalsAvoidTemporarySets()
+    {
+        var removals = new List<string> { "a", "b", "a" };
+        var list = new List<string> { "a", "A", "c", "b", "a" };
+        var set = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase) { "A", "B", "c" };
+        list.RemoveEnumerableFromCollection(removals);
+        set.RemoveEnumerableFromCollection(removals);
+
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        list.RemoveEnumerableFromCollection(removals);
+        set.RemoveEnumerableFromCollection(removals);
+        long allocated = System.GC.GetAllocatedBytesForCurrentThread() - before;
+
+        if (allocated != 0 || list.Count != 2 || list[0] != "A" || list[1] != "c" || set.Count != 1 || !set.Contains("c"))
+            throw new System.InvalidOperationException($"Unexpected removal result or allocation of {allocated} bytes.");
+    }
+
+    [Test]
     public void SelfRemovalDoesNotAllocateAnIntermediateSet()
     {
         var list = new List<int>(1000) { 1 };

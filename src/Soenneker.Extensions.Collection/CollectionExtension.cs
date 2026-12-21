@@ -51,6 +51,25 @@ public static class CollectionExtension
             }
         }
 
+        if (toRemove is List<T> removals)
+        {
+            if (removals.Count == 0)
+                return;
+
+            if (collection is HashSet<T> target && target.Comparer.Equals(effectiveComparer))
+            {
+                foreach (T item in removals)
+                    target.Remove(item);
+                return;
+            }
+
+            if (removals.Count <= 4 && comparer is null && collection is List<T> destination)
+            {
+                destination.RemoveAll(static (item, state) => ((List<T>)state!).Contains(item), removals);
+                return;
+            }
+        }
+
         HashSet<T> removalSet = toRemove is HashSet<T> existing && existing.Comparer.Equals(effectiveComparer)
             ? existing
             : new HashSet<T>(toRemove, effectiveComparer);
