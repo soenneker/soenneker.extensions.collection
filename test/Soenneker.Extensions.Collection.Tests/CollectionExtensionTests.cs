@@ -86,4 +86,18 @@ public class CollectionExtensionTests : UnitTest
         list.RemoveEnumerableFromCollection(new HashSet<int> { 8, 7 });
         await Assert.That(string.Join(",", list)).IsEqualTo("99,1");
     }
+
+    [Test]
+    public void Removes_signed_and_unsigned_extremes_in_order()
+    {
+        var numbers = new List<short> { short.MinValue, -1, 0, 1, short.MaxValue, -1, 2 };
+        numbers.RemoveEnumerableFromCollection(new short[] { short.MinValue, 0, 1, 7, short.MaxValue });
+        if (!System.Linq.Enumerable.SequenceEqual(numbers, new short[] { -1, -1, 2 }))
+            throw new System.InvalidOperationException();
+
+        var chars = new List<char> { char.MaxValue, 'b', 'c', char.MinValue, 'b' };
+        chars.RemoveEnumerableFromCollection(new List<char> { char.MinValue, 'a', 'c', 'd', char.MaxValue });
+        if (!System.Linq.Enumerable.SequenceEqual(chars, "bb"))
+            throw new System.InvalidOperationException();
+    }
 }

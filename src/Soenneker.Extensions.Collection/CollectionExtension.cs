@@ -1,5 +1,6 @@
 using Soenneker.Extensions.List;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -68,7 +69,7 @@ public static class CollectionExtension
                 return;
             }
 
-            if (collection is List<T> destination && ScanDirectly(destination.Count, removals.Count, comparer))
+            if (collection is List<T> destination && ScanDirectly(destination.Count, removals.Count, comparer, removals))
             {
                 if (!typeof(T).IsValueType && comparer is null)
                     destination.RemoveAll(static (item, state) => ((List<T>)state!).Contains(item), removals);
@@ -129,25 +130,82 @@ public static class CollectionExtension
 
     // For short removal lists, scanning avoids constructing a set. Integer span searches
     // also stay cheap when the destination has only a few items.
-    private static bool ScanDirectly<T>(int count, int removalCount, IEqualityComparer<T>? comparer) =>
-        removalCount <= 4 || (comparer is null && (typeof(T) == typeof(byte) ||
-            (typeof(T) == typeof(int) && (removalCount <= 32 || count <= 16))));
+    private static bool ScanDirectly<T>(int count, int removalCount, IEqualityComparer<T>? comparer, List<T>? removals = null)
+    {
+        if (removalCount <= 4)
+            return true;
+        if (comparer is not null)
+            return false;
+        if (typeof(T) == typeof(byte))
+            return true;
+        if (typeof(T) == typeof(int))
+            return removalCount <= 32 || count <= 16;
+
+        // A derived list may override enumeration independently of its backing storage.
+        return (typeof(T) == typeof(sbyte) || IsWord<T>()) && (removals is null || removals.GetType() == typeof(List<T>));
+    }
+
+    private static bool IsWord<T>() => typeof(T) == typeof(short) || typeof(T) == typeof(ushort) || typeof(T) == typeof(char);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static byte ByteIndex<T>(T item) => typeof(T) == typeof(byte) ? (byte)(object)item! : unchecked((byte)(sbyte)(object)item!);
+
+    private static ushort Word<T>(T item) => typeof(T) == typeof(char) ? (char)(object)item! :
+        typeof(T) == typeof(short) ? unchecked((ushort)(short)(object)item!) : (ushort)(object)item!;
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static int RemoveWords<T>(Span<T> items, ReadOnlySpan<T> removals)
+    {
+        // Each possible 16-bit value owns a single bit, including negative short values.
+        const int wordCount = 65536 / 64;
+        ulong[] excluded = ArrayPool<ulong>.Shared.Rent(wordCount);
+        try
+        {
+            Array.Clear(excluded, 0, wordCount);
+            foreach (T item in removals)
+            {
+                ushort value = Word(item);
+                excluded[value >> 6] |= 1UL << (value & 63);
+            }
+
+            int write = 0;
+            foreach (T item in items)
+            {
+                ushort value = Word(item);
+                if ((excluded[value >> 6] & (1UL << (value & 63))) == 0)
+                    items[write++] = item;
+            }
+
+            return write;
+        }
+        finally
+        {
+            ArrayPool<ulong>.Shared.Return(excluded);
+        }
+    }
 
     private static void RemoveFromList<T>(List<T> list, ReadOnlySpan<T> removals, IEqualityComparer<T>? comparer)
     {
         Span<T> items = CollectionsMarshal.AsSpan(list);
         int write = 0;
-        if (typeof(T) == typeof(byte) && comparer is null && removals.Length > 3)
+        if (IsWord<T>() && comparer is null && removals.Length > 4)
+        {
+            write = RemoveWords(items, removals);
+        }
+        else if ((typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte)) && comparer is null && removals.Length > 3)
         {
             Span<byte> excluded = stackalloc byte[256];
             excluded.Clear();
             foreach (T item in removals)
-                excluded[(byte)(object)item!] = 1;
+                excluded[ByteIndex(item)] = 1;
 
-            foreach (T item in items)
+            while (write < items.Length && excluded[ByteIndex(items[write])] == 0)
+                write++;
+
+            for (int i = write + 1; i < items.Length; i++)
             {
-                if (excluded[(byte)(object)item!] == 0)
-                    items[write++] = item;
+                if (excluded[ByteIndex(items[i])] == 0)
+                    items[write++] = items[i];
             }
         }
         else
